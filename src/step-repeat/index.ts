@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib"
-import { inchesToPoints } from "../utils"
+import { inchesToPoints, addCropMarks } from "../utils"
 import type { StepAndRepeatOptions } from "../types"
 
 const stepAndRepeat = async (
@@ -7,7 +7,12 @@ const stepAndRepeat = async (
   {
     outputSize: { outputWidth = 8.5, outputHeight = 11 } = {},
     cols = 2,
-    rows = 5
+    rows = 5,
+    crop = true,
+    // will implememt page positions in the future
+    pagePosition = 'cc',
+    // still need to implement gutters
+    gutter = { x: 0, y: 0 },
   }: StepAndRepeatOptions = {}
 ): Promise<Uint8Array<ArrayBufferLike>> => {
   const inputPDF = await PDFDocument.load(fileBuffer)
@@ -31,38 +36,48 @@ const stepAndRepeat = async (
   const { width: srcWidth, height: srcHeight } = inputPDF.getPage(0).getSize()
   const outputWidthPoints = inchesToPoints(outputWidth)
   const outputHeightPoints = inchesToPoints(outputHeight)
+  // save this for future implementation of gutters
+  const gutterX = inchesToPoints(gutter.x ?? 0)
+  const gutterY = inchesToPoints(gutter.y ?? 0)
 
-  if (srcWidth * cols > outputWidthPoints) {
+  // calculate inner width and height from source size, rows, cols and gutters
+  const innerWidth = srcWidth * cols + Math.max(0, cols - 1) * gutterX
+  const innerHeight = srcHeight * rows + Math.max(0, rows - 1) * gutterY
+
+  if (innerWidth > outputWidthPoints) {
     throw new Error('cannot fit that width')
   }
 
-  if (srcHeight * rows > outputHeightPoints) {
+  if (innerHeight > outputHeightPoints) {
     throw new Error('cannot fit that height')
   }
+
+  // get start positiions, this will be variable once we implement different page positions
+  let yPos = (outputHeightPoints - (innerHeight)) / 2
+  let xPos = (outputWidthPoints - (innerWidth)) / 2
   // draw source to destination
   // go page by page
   for (let i = 0; i < pageCount; i++) {
     const [source] = await outputPDF.embedPdf(inputPDF, [i])
     const targetPage = outputPDF.getPages()[i]
-    console.log(source, 'source in draw pages', targetPage, 'target')
 
-    let yPos = (outputHeightPoints - (rows * srcHeight)) / 2
-    let xPos = (outputWidthPoints - (cols * srcWidth)) / 2
 
     for (let j = 0; j < rows; j++) {
       for (let k = 0; k < cols; k++) {
-        console.log(xPos, yPos, 'x and y postions when creating pages')
         // drawing starts at top row to bottom row
         // position is bottom left of each source
-        const x = xPos + k * srcWidth
-        const y = yPos + (rows - 1 - j) * srcHeight
+        const x = xPos + k * (srcWidth + gutterX)
+        const y = yPos + (rows - 1 - j) * (srcHeight + gutterY)
         targetPage.drawPage(source, {
           x,
           y
         })
       }
     }
+  }
 
+  if (crop) {
+    addCropMarks(outputPDF, inputPDF, rows, cols, xPos, yPos, { gutterX, gutterY })
   }
   // return array buffer
   return await outputPDF.save()
