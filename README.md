@@ -2,6 +2,9 @@
 
 A TypeScript library for PDF imposition, supporting **step-and-repeat** and **n-up** layouts.
 
+In the future will add support for more fuctionality such as **booklets**, **rearrange pages**,
+**scaling**, **copying**, etc.
+
 ## Installation
 
 ```bash
